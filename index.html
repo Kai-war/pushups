@@ -38,8 +38,8 @@
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   html, body { margin: 0; height: 100%; }
   body {
-    background: linear-gradient(180deg, var(--bg) 0%, var(--bg2) 100%);
-    background-color: var(--bg);
+    background: linear-gradient(180deg, var(--bg) 0%, var(--bg2) 100vh) no-repeat;
+    background-color: var(--bg2); /* the page now scrolls past one screen: no seam */
     color: var(--text);
     font: 16px/1.4 -apple-system, BlinkMacSystemFont, "SF Pro Rounded", "Segoe UI", Inter, system-ui, sans-serif;
     -webkit-user-select: none; user-select: none;
