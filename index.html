@@ -100,6 +100,27 @@
   .bar.today i { outline: 2px solid var(--text); outline-offset: 1px; }
   .labels { display: grid; grid-template-columns: repeat(7, 1fr); gap: 8px; margin-top: 6px; text-align: center; font-size: 11px; color: var(--muted); }
   .labels small { display: block; font-size: 10px; opacity: .8; font-variant-numeric: tabular-nums; }
+  .bar, .labels > div, .tbar, .tlabels > div { cursor: pointer; }
+  .bar.sel i, .tbar.sel i { filter: brightness(1.25); }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: -2px 2px 10px; font-size: 13px; color: var(--muted); transition: color .9s; }
+  .card-head b { color: var(--text); font-weight: 700; }
+
+  /* Trends */
+  .trend { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 12px 12px; transition: background-color .9s, border-color .9s; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; padding: 2px; background: rgba(0,0,0,.18); }
+  .seg button { border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; padding: 5px 12px; border-radius: 8px; }
+  .seg button.on { background: var(--accent); color: var(--accent-ink); }
+  .tbars { position: relative; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; align-items: end; height: 112px; }
+  .tbar { position: relative; height: 100%; display: flex; flex-direction: column; justify-content: flex-end; align-items: center; z-index: 1; }
+  .tbar b { font-size: 10px; font-weight: 600; color: var(--muted); margin-bottom: 3px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tbar i { display: block; width: 100%; max-width: 24px; border-radius: 5px 5px 2px 2px; background: var(--accent); min-height: 3px; transition: height .5s var(--ease), background-color .9s; }
+  .tbar.hit i { background: var(--good); }
+  .tbar.empty i { background: var(--line); }
+  .tbar.cur i { outline: 2px solid var(--text); outline-offset: 1px; }
+  .goal-line { position: absolute; left: 0; right: 0; border-top: 1px dashed var(--muted); opacity: .55; pointer-events: none; z-index: 0; }
+  .tlabels { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 5px; margin-top: 6px; text-align: center; font-size: 10px; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .tnote { margin: 10px 2px 0; font-size: 13px; color: var(--muted); }
+  .tnote b { color: var(--text); }
   .spacer { flex: 1; }
 
   /* Celebration */
@@ -138,6 +159,29 @@
   .sheet button { border: 1px solid #334155; background: #1e293b; color: #f8fafc; border-radius: 14px; padding: 14px; font: inherit; font-weight: 600; text-align: left; }
   .sheet button.danger { color: #fca5a5; }
   .sheet button.close { text-align: center; background: transparent; }
+  /* Day and period details */
+  .detail { max-height: 88vh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; gap: 12px; }
+  .dhead { display: flex; align-items: center; gap: 10px; }
+  .dhead h2 { flex: 1; margin: 0; }
+  .sheet .dbtn { padding: 8px 12px; border-radius: 10px; font-size: 14px; text-align: center; }
+  .dbig { font-size: 46px; font-weight: 800; letter-spacing: -.03em; line-height: 1; font-variant-numeric: tabular-nums; }
+  .dbig small { font-size: 16px; font-weight: 600; color: #94a3b8; letter-spacing: 0; margin-left: 4px; }
+  .dsub { color: #94a3b8; font-size: 14px; margin-top: -4px; }
+  .dsub.hit { color: #4ade80; font-weight: 600; }
+  .dgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .dgrid div { background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 10px 12px; }
+  .dgrid b { display: block; font-size: 18px; font-variant-numeric: tabular-nums; }
+  .dgrid b.sm { font-size: 15px; line-height: 1.3; }
+  .dgrid span { font-size: 12px; color: #94a3b8; }
+  .dlabel { font-size: 13px; color: #94a3b8; margin: 4px 2px -4px; }
+  .dlist { display: grid; gap: 6px; }
+  .sheet .ditem { display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #1e293b; border: 1px solid #334155; border-radius: 12px; padding: 11px 14px; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .ditem .t { color: #cbd5e1; }
+  .ditem .t.none { color: #64748b; font-style: italic; }
+  .ditem .n { font-weight: 700; }
+  .ditem .n.hit { color: #4ade80; }
+  .ditem .go { color: #64748b; margin-left: 6px; }
+  .dempty { color: #94a3b8; text-align: center; padding: 16px 0; }
   .toast { position: fixed; left: 50%; bottom: calc(env(safe-area-inset-bottom) + 20px); transform: translateX(-50%); background: #f8fafc; color: #0f172a; padding: 10px 16px; border-radius: 999px; font-weight: 600; font-size: 14px; opacity: 0; transition: opacity .25s; pointer-events: none; z-index: 50; white-space: nowrap; }
   .toast.show { opacity: 1; }
   input[type=file] { display: none; }
@@ -181,9 +225,23 @@
     <div class="stat"><b id="best">0</b><span>best day</span></div>
   </div>
 
-  <div class="week">
+  <div class="week" id="weekCard">
+    <div class="card-head"><b>Last 7 days</b><span>Tap a day for details</span></div>
     <div class="bars" id="bars"></div>
     <div class="labels" id="labels"></div>
+  </div>
+
+  <div class="trend" id="trendCard">
+    <div class="card-head">
+      <b>Pushups per day</b>
+      <div class="seg" role="tablist">
+        <button data-mode="w" id="segW">Weeks</button>
+        <button data-mode="m" id="segM">Months</button>
+      </div>
+    </div>
+    <div class="tbars" id="tbars"></div>
+    <div class="tlabels" id="tlabels"></div>
+    <div class="tnote" id="tnote"></div>
   </div>
   <div class="spacer"></div>
 </div>
@@ -208,6 +266,9 @@
     <input type="file" id="importFile" accept="application/json,.json,text/plain">
   </div>
 </div>
+<div class="sheet-layer" id="detailLayer">
+  <div class="sheet detail" role="dialog" aria-label="Details" id="detail"></div>
+</div>
 <div class="toast" id="toast"></div>
 
 <script>
@@ -218,14 +279,19 @@
   var DAY_LETTERS = ["S", "M", "T", "W", "T", "F", "S"];
 
   // ---------- storage ----------
-  function blank() { return { goal: 100, days: {} }; }
+  // Data shape: days[date] = [25, 20, ...] (unchanged from the first version, so old
+  // copies of the app can still read it), and times[date] = [ms, ms, ...] holding when
+  // each entry was added, by position. Entries saved before times were tracked have
+  // no time (null); they are never dropped.
+  function blank() { return { goal: 100, days: {}, times: {} }; }
   function load() {
     try {
       var raw = localStorage.getItem(KEY);
       if (!raw) return blank();
       var d = JSON.parse(raw);
-      if (!d || typeof d !== "object" || typeof d.days !== "object") return blank();
+      if (!d || typeof d !== "object" || !d.days || typeof d.days !== "object") return blank();
       if (!(d.goal > 0)) d.goal = 100;
+      if (!d.times || typeof d.times !== "object" || Array.isArray(d.times)) d.times = {};
       return d;
     } catch (e) { return blank(); }
   }
@@ -247,6 +313,37 @@
 
   function log(k) { return state.days[k] || []; }
   function total(k) { var s = 0, l = log(k); for (var i = 0; i < l.length; i++) s += l[i]; return s; }
+  // Times lined up with log(k): one entry per pushup set, null where no time was saved.
+  function times(k) {
+    var l = log(k), t = (state.times && state.times[k]) || [], out = [];
+    for (var i = 0; i < l.length; i++) out.push(typeof t[i] === "number" && isFinite(t[i]) ? t[i] : null);
+    return out;
+  }
+  function setTimes(k, arr) {
+    if (!state.times) state.times = {};
+    var any = false;
+    for (var i = 0; i < arr.length; i++) if (arr[i] !== null) any = true;
+    if (any) state.times[k] = arr; else delete state.times[k];
+  }
+  function dateOf(k) { var p = k.split("-"); return new Date(+p[0], +p[1] - 1, +p[2]); }
+  function daysBetween(a, b) { return Math.round((b - a) / 864e5); } // whole days, DST-safe
+  function firstDate() {
+    var first = null;
+    for (var k in state.days) if (/^\d{4}-\d{2}-\d{2}$/.test(k) && total(k) > 0 && (first === null || k < first)) first = k;
+    return first ? dateOf(first) : null;
+  }
+  // Average per day over the last 30 days (or since the first logged day, if sooner).
+  function avg30() {
+    var now = addDays(new Date(), 0), f = firstDate();
+    if (!f) return 0;
+    var start = addDays(now, -29);
+    if (f > start) start = f;
+    var n = daysBetween(start, now) + 1, s = 0;
+    for (var d = start; d <= now; d = addDays(d, 1)) s += total(keyFor(d));
+    return n > 0 ? s / n : 0;
+  }
+  function fmtTime(ms) { return new Date(ms).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }); }
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
 
   function streak() {
     var now = new Date(), n = 0;
@@ -295,12 +392,165 @@
     for (var j = 6; j >= 0; j--) {
       var d = addDays(now, -j), k = keyFor(d), t = total(k);
       var cls = "bar" + (t >= g ? " hit" : "") + (j === 0 ? " today" : "");
-      bars += '<div class="' + cls + '"><i style="height:' + Math.max(4, Math.round((t / max) * 100)) + '%"></i></div>';
-      labels += "<div>" + DAY_LETTERS[d.getDay()] + "<small>" + (t || "") + "</small></div>";
+      bars += '<div class="' + cls + '" data-k="' + k + '" role="button" aria-label="' + esc(d.toLocaleDateString(undefined, { weekday: "long" }) + ", " + t + " pushups") + '"><i style="height:' + Math.max(4, Math.round((t / max) * 100)) + '%"></i></div>';
+      labels += '<div data-k="' + k + '">' + DAY_LETTERS[d.getDay()] + "<small>" + (t || "") + "</small></div>";
     }
     $("bars").innerHTML = bars;
     $("labels").innerHTML = labels;
+    renderTrend();
   }
+
+  // ---------- trends ----------
+  var UI_KEY = "pushups.ui";
+  var trendMode = "w";
+  try { if (localStorage.getItem(UI_KEY + ".trend") === "m") trendMode = "m"; } catch (e) {}
+  var periods = [];
+
+  function weekStart(d) { return addDays(d, -((d.getDay() + 6) % 7)); } // Monday
+  function monthStart(d) { return new Date(d.getFullYear(), d.getMonth(), 1); }
+  function nextPeriod(mode, start) { return mode === "w" ? addDays(start, 7) : new Date(start.getFullYear(), start.getMonth() + 1, 1); }
+
+  // Stats for days in [start, end), counting only days from the first logged day up to today.
+  function periodStats(start, end) {
+    var today = addDays(new Date(), 0), f = firstDate() || today;
+    var from = start < f ? f : start, s = 0, n = 0, hits = 0, best = 0, bestKey = null, days = [];
+    for (var d = from; d < end && d <= today; d = addDays(d, 1)) {
+      var k = keyFor(d), t = total(k);
+      s += t; n++; days.push(k);
+      if (t >= state.goal) hits++;
+      if (t > best) { best = t; bestKey = k; }
+    }
+    return { sum: s, days: n, avg: n ? s / n : 0, hits: hits, best: best, bestKey: bestKey, keys: days };
+  }
+
+  function buildPeriods(mode) {
+    var today = addDays(new Date(), 0), f = firstDate() || today;
+    var cur = mode === "w" ? weekStart(today) : monthStart(today);
+    var since = mode === "w"
+      ? Math.floor(daysBetween(weekStart(f), cur) / 7) + 1
+      : (cur.getFullYear() - f.getFullYear()) * 12 + cur.getMonth() - f.getMonth() + 1;
+    var count = Math.max(4, Math.min(mode === "w" ? 8 : 12, since)), list = [];
+    var start = cur;
+    for (var i = 0; i < count; i++) {
+      var end = nextPeriod(mode, start);
+      var before = mode === "w" ? start < weekStart(f) : start < monthStart(f);
+      var st = before ? null : periodStats(start, end);
+      list.unshift({ mode: mode, start: start, end: end, stats: st, current: i === 0 });
+      start = mode === "w" ? addDays(start, -7) : new Date(start.getFullYear(), start.getMonth() - 1, 1);
+    }
+    return list;
+  }
+
+  function periodLabel(p) {
+    if (p.mode === "w") return (p.start.getMonth() + 1) + "/" + p.start.getDate();
+    return p.start.toLocaleDateString(undefined, { month: "short" });
+  }
+
+  function renderTrend() {
+    periods = buildPeriods(trendMode);
+    $("segW").classList.toggle("on", trendMode === "w");
+    $("segM").classList.toggle("on", trendMode === "m");
+    var g = state.goal, max = g;
+    for (var i = 0; i < periods.length; i++) if (periods[i].stats && periods[i].stats.avg > max) max = periods[i].stats.avg;
+    max *= 1.05;
+    var bars = '<div class="goal-line" style="bottom:' + (g / max * 80) + '%"></div>', labels = "";
+    for (var j = 0; j < periods.length; j++) {
+      var p = periods[j], s = p.stats, a = s ? Math.round(s.avg) : 0;
+      var cls = "tbar" + (!s || !s.sum ? " empty" : "") + (s && s.avg >= g ? " hit" : "") + (p.current ? " cur" : "");
+      bars += '<div class="' + cls + '" data-p="' + j + '" role="button" aria-label="' + esc(periodLabel(p) + ", " + a + " per day") + '">' +
+        "<b>" + (s && s.sum ? a : "") + "</b>" +
+        '<i style="height:' + (s && s.sum ? Math.max(3, s.avg / max * 80) : 3) + '%"></i></div>';
+      labels += '<div data-p="' + j + '">' + esc(periodLabel(p)) + "</div>";
+    }
+    $("tbars").innerHTML = bars;
+    $("tlabels").innerHTML = labels;
+
+    var unit = trendMode === "w" ? "week" : "month";
+    var now = periods[periods.length - 1].stats, prev = periods[periods.length - 2] && periods[periods.length - 2].stats;
+    var note = "This " + unit + ": <b>" + Math.round(now ? now.avg : 0) + "</b>/day";
+    if (prev && prev.days) note += " &middot; last " + unit + ": <b>" + Math.round(prev.avg) + "</b>/day";
+    $("tnote").innerHTML = note;
+  }
+
+  // ---------- day and period details ----------
+  var stack = [];
+  function openDetail(view) { stack.push(view); renderDetail(); $("detailLayer").classList.add("show"); }
+  function backDetail() { stack.pop(); if (stack.length) renderDetail(); else closeDetail(); }
+  function closeDetail() { stack = []; $("detailLayer").classList.remove("show"); }
+
+  function renderDetail() {
+    var v = stack[stack.length - 1], html = '<div class="dhead">';
+    if (stack.length > 1) html += '<button class="dbtn" data-act="back" aria-label="Back">&lsaquo; Back</button>';
+    html += "<h2>" + esc(v.type === "day" ? dayTitle(v.k) : periodTitle(v)) + '</h2><button class="dbtn" data-act="close">Done</button></div>';
+    html += v.type === "day" ? dayBody(v.k) : periodBody(v);
+    var el = $("detail"); el.innerHTML = html; el.scrollTop = 0;
+  }
+
+  function dayTitle(k) {
+    var d = dateOf(k), s = d.toLocaleDateString(undefined, { weekday: "long", month: "short", day: "numeric" });
+    if (d.getFullYear() !== new Date().getFullYear()) s += ", " + d.getFullYear();
+    return k === todayKey ? "Today, " + d.toLocaleDateString(undefined, { month: "short", day: "numeric" }) : s;
+  }
+
+  function dayBody(k) {
+    var l = log(k), tl = times(k), t = total(k), g = state.goal, a = avg30();
+    var html = '<div class="dbig">' + t + "<small>pushups</small></div>";
+    html += '<div class="dsub' + (t >= g ? " hit" : "") + '">' +
+      (t >= g ? "Goal of " + g + " hit" + (t > g ? ", +" + (t - g) + " bonus" : "") : (g - t) + " short of the " + g + " goal") + "</div>";
+    if (!l.length) return html + '<div class="dempty">No pushups logged this day.</div>';
+
+    var known = tl.filter(function (x) { return x !== null; }).sort(function (x, y) { return x - y; });
+    var span = known.length ? (known.length === 1 || fmtTime(known[0]) === fmtTime(known[known.length - 1])
+      ? fmtTime(known[0]) : fmtTime(known[0]) + " – " + fmtTime(known[known.length - 1])) : "—";
+    var diff = Math.round(t - a);
+    html += '<div class="dgrid">' +
+      "<div><b>" + l.length + "</b><span>" + (l.length === 1 ? "entry" : "entries") + "</span></div>" +
+      "<div><b>" + Math.round(t / l.length) + "</b><span>avg per entry</span></div>" +
+      "<div><b>" + (diff > 0 ? "+" : "") + diff + "</b><span>vs 30-day avg (" + Math.round(a) + "/day)</span></div>" +
+      '<div><b class="sm">' + esc(span) + "</b><span>" + (known.length > 1 ? "first to last" : "time") + "</span></div>" +
+      "</div>";
+
+    // Entries in the order they were added, which is also time order.
+    html += '<div class="dlabel">Entries</div><div class="dlist">';
+    var running = 0;
+    for (var i = 0; i < l.length; i++) {
+      running += l[i];
+      html += '<div class="ditem"><span class="t' + (tl[i] === null ? " none" : "") + '">' +
+        (tl[i] === null ? "No time saved" : esc(fmtTime(tl[i]))) + "</span>" +
+        '<span><span class="n">+' + l[i] + '</span><span class="go">' + running + "</span></span></div>";
+    }
+    html += "</div>";
+    if (known.length < l.length) html += '<div class="dsub">Entries added before times were tracked show without a time.</div>';
+    return html;
+  }
+
+  function periodTitle(v) {
+    if (v.mode === "w") return "Week of " + v.start.toLocaleDateString(undefined, { month: "short", day: "numeric" });
+    return v.start.toLocaleDateString(undefined, { month: "long", year: "numeric" });
+  }
+
+  function periodBody(v) {
+    var s = periodStats(v.start, v.end), g = state.goal;
+    var html = '<div class="dbig">' + Math.round(s.avg) + "<small>per day</small></div>";
+    if (!s.days) return html + '<div class="dempty">Nothing logged yet.</div>';
+    html += '<div class="dsub">' + s.days + (s.days === 1 ? " day" : " days") + " counted" +
+      (v.end > addDays(new Date(), 1) ? " so far" : "") + "</div>";
+    html += '<div class="dgrid">' +
+      "<div><b>" + s.sum + "</b><span>total</span></div>" +
+      "<div><b>" + s.hits + " of " + s.days + "</b><span>days goal hit</span></div>" +
+      "<div><b>" + s.best + "</b><span>best day" + (s.bestKey ? " (" + esc(dateOf(s.bestKey).toLocaleDateString(undefined, { weekday: "short", month: "numeric", day: "numeric" })) + ")" : "") + "</span></div>" +
+      "<div><b>" + countEntries(s.keys) + "</b><span>entries</span></div>" +
+      "</div>";
+    html += '<div class="dlabel">Days &middot; tap one for details</div><div class="dlist">';
+    for (var i = s.keys.length - 1; i >= 0; i--) {
+      var k = s.keys[i], t = total(k);
+      html += '<button class="ditem" data-day="' + k + '"><span class="t">' +
+        esc(dateOf(k).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })) + "</span>" +
+        '<span class="n' + (t >= g ? " hit" : "") + '">' + t + (t >= g ? " &#10003;" : "") + "</span></button>";
+    }
+    return html + "</div>";
+  }
+  function countEntries(keys) { var n = 0; for (var i = 0; i < keys.length; i++) n += log(keys[i]).length; return n; }
 
   // ---------- actions ----------
   function buzz(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) {} }
@@ -309,7 +559,10 @@
     n = Math.round(n);
     if (!(n > 0) || n > 1000) return;
     var before = total(todayKey);
+    var tl = times(todayKey);
     (state.days[todayKey] = log(todayKey).slice()).push(n);
+    tl.push(Date.now());
+    setTimes(todayKey, tl);
     save();
     buzz(12);
     countEl.classList.remove("bump"); void countEl.offsetWidth; countEl.classList.add("bump");
@@ -318,10 +571,11 @@
   }
 
   function undo() {
-    var l = log(todayKey).slice();
+    var l = log(todayKey).slice(), tl = times(todayKey);
     if (!l.length) return;
-    var n = l.pop();
-    if (l.length) state.days[todayKey] = l; else delete state.days[todayKey];
+    var n = l.pop(); tl.pop();
+    if (l.length) { state.days[todayKey] = l; setTimes(todayKey, tl); }
+    else { delete state.days[todayKey]; delete state.times[todayKey]; }
     save(); buzz(8); render();
     toast("Removed " + n);
   }
@@ -410,7 +664,7 @@
   });
   $("resetTodayBtn").addEventListener("click", function () {
     if (!confirm("Clear today's pushups?")) return;
-    delete state.days[todayKey]; save(); render(); closeSheet();
+    delete state.days[todayKey]; delete state.times[todayKey]; save(); render(); closeSheet();
   });
   $("exportBtn").addEventListener("click", function () {
     var json = JSON.stringify(state);
@@ -440,8 +694,13 @@
         var merged = 0;
         for (var k in d.days) {
           if (!/^\d{4}-\d{2}-\d{2}$/.test(k) || !Array.isArray(d.days[k])) continue;
-          var l = d.days[k].filter(function (n) { return typeof n === "number" && n > 0 && n <= 1000; });
-          if (l.length && (!state.days[k] || total(k) < l.reduce(function (a, b) { return a + b; }, 0))) { state.days[k] = l; merged++; }
+          var src = d.days[k], st = (d.times && typeof d.times === "object" && Array.isArray(d.times[k])) ? d.times[k] : [];
+          var l = [], lt = [];
+          for (var i = 0; i < src.length; i++) {
+            var n = src[i];
+            if (typeof n === "number" && n > 0 && n <= 1000) { l.push(n); lt.push(typeof st[i] === "number" && isFinite(st[i]) ? st[i] : null); }
+          }
+          if (l.length && (!state.days[k] || total(k) < l.reduce(function (a, b) { return a + b; }, 0))) { state.days[k] = l; setTimes(k, lt); merged++; }
         }
         if (d.goal > 0) state.goal = d.goal;
         save(); render(); closeSheet(); toast("Restored " + merged + " day" + (merged === 1 ? "" : "s"));
@@ -456,6 +715,34 @@
     adds[i].addEventListener("click", function () { add(+this.getAttribute("data-n")); });
   }
   undoBtn.addEventListener("click", undo);
+
+  // Tap a day in the 7-day chart.
+  $("weekCard").addEventListener("click", function (e) {
+    var el = e.target.closest && e.target.closest("[data-k]");
+    if (el) openDetail({ type: "day", k: el.getAttribute("data-k") });
+  });
+  // Weeks / Months toggle, and tap a week or month bar.
+  $("trendCard").addEventListener("click", function (e) {
+    var seg = e.target.closest && e.target.closest("[data-mode]");
+    if (seg) {
+      trendMode = seg.getAttribute("data-mode");
+      try { localStorage.setItem(UI_KEY + ".trend", trendMode); } catch (err) {}
+      renderTrend();
+      return;
+    }
+    var el = e.target.closest && e.target.closest("[data-p]");
+    if (!el) return;
+    var p = periods[+el.getAttribute("data-p")];
+    if (p) openDetail({ type: "period", mode: p.mode, start: p.start, end: p.end });
+  });
+  $("detail").addEventListener("click", function (e) {
+    var el = e.target.closest && e.target.closest("[data-act],[data-day]");
+    if (!el) return;
+    if (el.hasAttribute("data-day")) openDetail({ type: "day", k: el.getAttribute("data-day") });
+    else if (el.getAttribute("data-act") === "back") backDetail();
+    else closeDetail();
+  });
+  $("detailLayer").addEventListener("click", function (e) { if (e.target === this) closeDetail(); });
   document.addEventListener("dblclick", function (e) { e.preventDefault(); }, { passive: false });
   document.addEventListener("gesturestart", function (e) { e.preventDefault(); });
 
@@ -489,8 +776,13 @@
   // Offline: only possible over HTTPS (or localhost). Needs pushup-sw.js next to this file.
   try {
     if ("serviceWorker" in navigator && window.isSecureContext && /^https?:/.test(location.protocol)) {
+      // When a new version takes over, reload once so it shows right away.
+      var hadController = !!navigator.serviceWorker.controller, reloaded = false;
+      navigator.serviceWorker.addEventListener("controllerchange", function () {
+        if (hadController && !reloaded) { reloaded = true; location.reload(); }
+      });
       navigator.serviceWorker.register("pushup-sw.js").then(function () {
-        if (window.caches) caches.open("pushups-v2").then(function (c) { c.add(location.href.split("#")[0]); }).catch(function () {});
+        if (window.caches) caches.open("pushups-v3").then(function (c) { c.add(location.href.split("#")[0]); }).catch(function () {});
       }).catch(function () {});
     }
   } catch (e) {}
