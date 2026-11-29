@@ -159,6 +159,7 @@
   .sheet button { border: 1px solid #334155; background: #1e293b; color: #f8fafc; border-radius: 14px; padding: 14px; font: inherit; font-weight: 600; text-align: left; }
   .sheet button.danger { color: #fca5a5; }
   .sheet button.close { text-align: center; background: transparent; }
+  .sheet button .sub { display: block; margin-top: 3px; font-size: 12px; font-weight: 500; color: #94a3b8; overflow-wrap: anywhere; }
   /* Day and period details */
   .detail { max-height: 88vh; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; gap: 12px; }
   .dhead { display: flex; align-items: center; gap: 10px; }
@@ -257,8 +258,10 @@
 <div class="sheet-layer" id="sheetLayer">
   <div class="sheet" role="dialog" aria-label="Settings">
     <h2>Settings</h2>
-    <p>Your data stays on this phone. Back it up before moving the app to a new address, since each address keeps its own data.</p>
+    <p>Your data stays on this phone. The only exception is Home Assistant sync: if you turn it on, today's total is sent to your own server. Back up before moving the app to a new address, since each address keeps its own data.</p>
     <button id="goalBtn">Daily goal: <span id="goalLabel">100</span></button>
+    <button id="syncBtn">Home Assistant sync: <span id="syncLabel">Off</span><span class="sub" id="syncSub"></span></button>
+    <button id="syncNowBtn" style="display:none">Send to Home Assistant now</button>
     <button id="exportBtn">Back up data</button>
     <button id="importBtn">Restore from backup</button>
     <button id="resetTodayBtn" class="danger">Clear today</button>
@@ -564,6 +567,7 @@
     tl.push(Date.now());
     setTimes(todayKey, tl);
     save();
+    scheduleSync();
     buzz(12);
     countEl.classList.remove("bump"); void countEl.offsetWidth; countEl.classList.add("bump");
     render();
@@ -576,7 +580,7 @@
     var n = l.pop(); tl.pop();
     if (l.length) { state.days[todayKey] = l; setTimes(todayKey, tl); }
     else { delete state.days[todayKey]; delete state.times[todayKey]; }
-    save(); buzz(8); render();
+    save(); scheduleSync(); buzz(8); render();
     toast("Removed " + n);
   }
 
@@ -644,7 +648,7 @@
     var t = $("toast"); t.textContent = msg; t.classList.add("show");
     clearTimeout(toastTimer); toastTimer = setTimeout(function () { t.classList.remove("show"); }, 1800);
   }
-  function openSheet() { $("sheetLayer").classList.add("show"); }
+  function openSheet() { renderSync(); $("sheetLayer").classList.add("show"); }
   function closeSheet() { $("sheetLayer").classList.remove("show"); }
   $("menuBtn").addEventListener("click", openSheet);
   $("closeBtn").addEventListener("click", closeSheet);
@@ -664,7 +668,7 @@
   });
   $("resetTodayBtn").addEventListener("click", function () {
     if (!confirm("Clear today's pushups?")) return;
-    delete state.days[todayKey]; delete state.times[todayKey]; save(); render(); closeSheet();
+    delete state.days[todayKey]; delete state.times[todayKey]; save(); scheduleSync(); render(); closeSheet();
   });
   $("exportBtn").addEventListener("click", function () {
     var json = JSON.stringify(state);
@@ -703,11 +707,94 @@
           if (l.length && (!state.days[k] || total(k) < l.reduce(function (a, b) { return a + b; }, 0))) { state.days[k] = l; setTimes(k, lt); merged++; }
         }
         if (d.goal > 0) state.goal = d.goal;
-        save(); render(); closeSheet(); toast("Restored " + merged + " day" + (merged === 1 ? "" : "s"));
+        save(); scheduleSync(); render(); closeSheet(); toast("Restored " + merged + " day" + (merged === 1 ? "" : "s"));
       } catch (e) { toast("That file isn't a backup"); }
     };
     r.readAsText(f);
   });
+
+  // ---------- Home Assistant sync (optional) ----------
+  // Sends today's total to a Home Assistant webhook as JSON {"date":"YYYY-MM-DD","total":N}.
+  // The webhook link is a secret: it is typed into Settings, kept only on this phone under
+  // its own key (so it is never in a backup file), and never written into this code.
+  var HA_KEY = "pushups.ha";
+  function haLoad() {
+    try { var d = JSON.parse(localStorage.getItem(HA_KEY) || "null"); if (d && typeof d === "object" && typeof d.url === "string") return d; } catch (e) {}
+    return {};
+  }
+  function haSave() { try { if (ha.url) localStorage.setItem(HA_KEY, JSON.stringify(ha)); else localStorage.removeItem(HA_KEY); } catch (e) {} }
+  var ha = haLoad(); // { url, sentDate, sentTotal, sentAt, error }
+  function validHaUrl(u) {
+    try {
+      var x = new URL(u);
+      return x.protocol === "https:" && !x.username && !x.password && !x.search && !x.hash &&
+        /^\/api\/webhook\/[A-Za-z0-9_\-]{16,}$/.test(x.pathname);
+    } catch (e) { return false; }
+  }
+  function needsSync() { return !!ha.url && (ha.sentDate !== todayKey || ha.sentTotal !== total(todayKey)); }
+
+  var syncTimer = 0, syncing = null, syncAgain = false;
+  // Waits a moment so several quick taps send once.
+  function scheduleSync(delay) {
+    if (!ha.url) return;
+    clearTimeout(syncTimer);
+    syncTimer = setTimeout(function () { sync(false); }, delay == null ? 1500 : delay);
+  }
+  function sync(force) {
+    if (!ha.url || (!force && !needsSync())) return Promise.resolve(!ha.error);
+    if (syncing) { syncAgain = true; return syncing; }
+    var day = todayKey, n = total(day), url = ha.url;
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, 10000);
+    syncing = fetch(url, {
+      method: "POST", mode: "cors", credentials: "omit", cache: "no-store", referrerPolicy: "no-referrer",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ date: day, total: n }),
+      signal: ctl ? ctl.signal : undefined
+    }).then(function (res) {
+      if (!res.ok) throw { status: res.status };
+      if (ha.url === url) { ha.sentDate = day; ha.sentTotal = n; ha.sentAt = Date.now(); delete ha.error; haSave(); }
+      return true;
+    }).catch(function (e) {
+      if (ha.url === url) {
+        ha.error = e && e.status ? "Home Assistant refused it (error " + e.status + ")" : "Can't reach Home Assistant (Tailscale off?)";
+        haSave();
+      }
+      return false;
+    }).then(function (ok) {
+      clearTimeout(timer); syncing = null; renderSync();
+      if (syncAgain) { syncAgain = false; scheduleSync(0); }
+      return ok;
+    });
+    return syncing;
+  }
+  function renderSync() {
+    var on = !!ha.url, sub;
+    $("syncLabel").textContent = on ? "On" : "Off";
+    if (!on) sub = "Sends today's total to your own Home Assistant";
+    else if (ha.error && needsSync()) sub = ha.error + ", retrying while the app is open";
+    else if (ha.sentDate === todayKey) sub = "Sent " + ha.sentTotal + " at " + fmtTime(ha.sentAt);
+    else sub = "Nothing sent yet today";
+    if (on) { try { sub += " · " + new URL(ha.url).host; } catch (e) {} }
+    $("syncSub").textContent = sub;
+    $("syncNowBtn").style.display = on ? "" : "none";
+  }
+  $("syncBtn").addEventListener("click", function () {
+    var v = prompt("Paste the Home Assistant webhook link (https://…/api/webhook/…). Leave it empty to turn sync off.", ha.url || "");
+    if (v === null) return;
+    v = v.trim();
+    if (!v) { ha = {}; haSave(); renderSync(); toast("Sync turned off"); return; }
+    if (!validHaUrl(v)) { toast("That isn't an https webhook link"); return; }
+    if (v !== ha.url) { ha = { url: v }; haSave(); }
+    renderSync();
+    sync(true).then(function (ok) { toast(ok ? "Sent to Home Assistant" : "Saved. Couldn't send yet"); });
+  });
+  $("syncNowBtn").addEventListener("click", function () {
+    sync(true).then(function (ok) { toast(ok ? "Sent " + total(todayKey) + " to Home Assistant" : "Couldn't send. Tailscale on?"); });
+  });
+  // Retry after a failure while the app stays open, and as soon as the phone is back online.
+  setInterval(function () { if (ha.error && needsSync() && !document.hidden) sync(false); }, 60000);
+  window.addEventListener("online", function () { scheduleSync(0); });
 
   // ---------- wiring ----------
   var adds = document.querySelectorAll(".add");
@@ -749,11 +836,12 @@
   // New day? Re-check whenever the app comes back or a minute passes.
   function checkDay() {
     var k = keyFor(new Date());
-    if (k !== todayKey) { todayKey = k; state = load(); render(); }
+    if (k !== todayKey) { todayKey = k; state = load(); render(); scheduleSync(); }
   }
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) { state = load(); checkDay(); render(); } });
+  // Opening the app sends today's total if Home Assistant hasn't got it yet.
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { state = load(); checkDay(); render(); scheduleSync(500); } });
   window.addEventListener("focus", checkDay);
-  window.addEventListener("pageshow", function () { state = load(); checkDay(); render(); });
+  window.addEventListener("pageshow", function () { state = load(); checkDay(); render(); scheduleSync(500); });
   setInterval(checkDay, 30000);
 
   // Manifest with an absolute start URL, so installs open this page standalone.
@@ -782,7 +870,7 @@
         if (hadController && !reloaded) { reloaded = true; location.reload(); }
       });
       navigator.serviceWorker.register("pushup-sw.js").then(function () {
-        if (window.caches) caches.open("pushups-v3").then(function (c) { c.add(location.href.split("#")[0]); }).catch(function () {});
+        if (window.caches) caches.open("pushups-v4").then(function (c) { c.add(location.href.split("#")[0]); }).catch(function () {});
       }).catch(function () {});
     }
   } catch (e) {}
