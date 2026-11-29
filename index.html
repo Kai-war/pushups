@@ -257,8 +257,9 @@
 <div class="sheet-layer" id="sheetLayer">
   <div class="sheet" role="dialog" aria-label="Settings">
     <h2>Settings</h2>
-    <p>Your data stays on this phone. Back it up before moving the app to a new address, since each address keeps its own data.</p>
+    <p>Your data stays on this phone, except today's total, which goes to your Home Assistant if you turn on alerts. Back it up before moving the app to a new address, since each address keeps its own data.</p>
     <button id="goalBtn">Daily goal: <span id="goalLabel">100</span></button>
+    <button id="haBtn">Home Assistant alerts: <span id="haLabel">Off</span></button>
     <button id="exportBtn">Back up data</button>
     <button id="importBtn">Restore from backup</button>
     <button id="resetTodayBtn" class="danger">Clear today</button>
@@ -299,6 +300,33 @@
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); }
     catch (e) { if (!memoryOnly) { memoryOnly = true; toast("Can't save on this device"); } }
+    haSync();
+  }
+
+  // ---------- Home Assistant ----------
+  // When a webhook link is set in Settings, today's total is sent there after every
+  // change and whenever the app opens, so Home Assistant can send goal alerts.
+  // Sent as a simple form post (no CORS setup needed in Home Assistant). The link is
+  // kept on this phone only, never in backups or in the app's code.
+  var HA_KEY = "pushups.ha";
+  var haTimer = 0;
+  function haUrl() { try { return localStorage.getItem(HA_KEY) || ""; } catch (e) { return ""; } }
+  function haSync(now) {
+    if (!haUrl()) return;
+    clearTimeout(haTimer);
+    haTimer = setTimeout(function () { haSend(false); }, now ? 0 : 1200);
+  }
+  function haSend(report) {
+    var url = haUrl();
+    if (!url || !window.fetch) return;
+    var body = new URLSearchParams();
+    body.append("date", todayKey);
+    body.append("total", String(total(todayKey)));
+    body.append("goal", String(state.goal));
+    body.append("entries", String(log(todayKey).length));
+    fetch(url, { method: "POST", mode: "no-cors", body: body, cache: "no-store", keepalive: true })
+      .then(function () { if (report) toast("Sent to Home Assistant"); })
+      .catch(function () { if (report) toast("Couldn't reach Home Assistant"); });
   }
   var state = load();
   try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
@@ -386,6 +414,7 @@
     $("week").textContent = weekTotal();
     $("best").textContent = best();
     $("goalLabel").textContent = g;
+    $("haLabel").textContent = haUrl() ? "On" : "Off";
 
     var bars = "", labels = "", max = g;
     for (var i = 6; i >= 0; i--) { var t0 = total(keyFor(addDays(now, -i))); if (t0 > max) max = t0; }
@@ -656,6 +685,20 @@
     v = parseInt(v, 10);
     if (v > 0 && v <= 10000) { state.goal = v; save(); render(); toast("Goal set to " + v); }
   });
+  $("haBtn").addEventListener("click", function () {
+    var v = prompt("Paste your Home Assistant webhook link. It starts with https://. Leave it empty to turn alerts off.", haUrl());
+    if (v === null) return;
+    v = v.trim();
+    if (!v) {
+      try { localStorage.removeItem(HA_KEY); } catch (e) {}
+      render(); toast("Home Assistant alerts off");
+      return;
+    }
+    if (/^http:\/\//i.test(v)) { toast("Use the https link, not http"); return; }
+    if (!/^https:\/\/\S+$/i.test(v)) { toast("That doesn't look like a link"); return; }
+    try { localStorage.setItem(HA_KEY, v); } catch (e) { toast("Can't save on this device"); return; }
+    render(); haSend(true);
+  });
   $("customBtn").addEventListener("click", function () {
     var v = prompt("How many pushups?", "");
     if (v === null || v === "") return;
@@ -749,11 +792,13 @@
   // New day? Re-check whenever the app comes back or a minute passes.
   function checkDay() {
     var k = keyFor(new Date());
-    if (k !== todayKey) { todayKey = k; state = load(); render(); }
+    if (k !== todayKey) { todayKey = k; state = load(); render(); haSync(true); }
   }
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) { state = load(); checkDay(); render(); } });
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { state = load(); checkDay(); render(); haSync(true); } });
+  window.addEventListener("online", function () { haSync(true); });
+  setInterval(function () { if (!document.hidden) haSync(true); }, 15 * 60 * 1000);
   window.addEventListener("focus", checkDay);
-  window.addEventListener("pageshow", function () { state = load(); checkDay(); render(); });
+  window.addEventListener("pageshow", function () { state = load(); checkDay(); render(); haSync(true); });
   setInterval(checkDay, 30000);
 
   // Manifest with an absolute start URL, so installs open this page standalone.
@@ -782,7 +827,7 @@
         if (hadController && !reloaded) { reloaded = true; location.reload(); }
       });
       navigator.serviceWorker.register("pushup-sw.js").then(function () {
-        if (window.caches) caches.open("pushups-v3").then(function (c) { c.add(location.href.split("#")[0]); }).catch(function () {});
+        if (window.caches) caches.open("pushups-v4").then(function (c) { c.add(location.href.split("#")[0]); }).catch(function () {});
       }).catch(function () {});
     }
   } catch (e) {}

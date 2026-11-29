@@ -1,7 +1,7 @@
 // Offline support for the pushup tracker page. Keep this file in the same folder.
 // Needs the page to be opened once over HTTPS. After that the app opens from
 // the phone's saved copy, with or without a connection.
-const CACHE = "pushups-v3";
+const CACHE = "pushups-v4";
 const SCOPE = self.registration.scope;
 const PAGES = [SCOPE, SCOPE + "index.html", SCOPE + "pushup-tracker.html"];
 
