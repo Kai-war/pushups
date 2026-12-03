@@ -258,10 +258,11 @@
 <div class="sheet-layer" id="sheetLayer">
   <div class="sheet" role="dialog" aria-label="Settings">
     <h2>Settings</h2>
-    <p>Your data stays on this phone. The only exception is Home Assistant sync: if you turn it on, today's total is sent to your own server. Back up before moving the app to a new address, since each address keeps its own data.</p>
+    <p>Your data stays on this phone. The only exception is Home Assistant: if you turn on sync, today's total is sent to your own server, and the lock screen widget's adds come back from it. Back up before moving the app to a new address, since each address keeps its own data.</p>
     <button id="goalBtn">Daily goal: <span id="goalLabel">100</span></button>
     <button id="syncBtn">Home Assistant sync: <span id="syncLabel">Off</span><span class="sub" id="syncSub"></span></button>
     <button id="syncNowBtn" style="display:none">Send to Home Assistant now</button>
+    <button id="widgetBtn">Lock screen widget: <span id="widgetLabel">Off</span><span class="sub" id="widgetSub"></span></button>
     <button id="exportBtn">Back up data</button>
     <button id="importBtn">Restore from backup</button>
     <button id="resetTodayBtn" class="danger">Clear today</button>
@@ -723,7 +724,7 @@
     return {};
   }
   function haSave() { try { if (ha.url) localStorage.setItem(HA_KEY, JSON.stringify(ha)); else localStorage.removeItem(HA_KEY); } catch (e) {} }
-  var ha = haLoad(); // { url, sentDate, sentTotal, sentAt, error }
+  var ha = haLoad(); // { url, sentDate, sentTotal, sentAt, error, token, seen, widgetAt, widgetError }
   function validHaUrl(u) {
     try {
       var x = new URL(u);
@@ -741,6 +742,8 @@
     syncTimer = setTimeout(function () { sync(false); }, delay == null ? 1500 : delay);
   }
   function sync(force) {
+    // Widget adds come in first, so Home Assistant never gets a total that's missing them.
+    if (pulling) return pulling.then(function () { return sync(force); });
     if (!ha.url || (!force && !needsSync())) return Promise.resolve(!ha.error);
     if (syncing) { syncAgain = true; return syncing; }
     var day = todayKey, n = total(day), url = ha.url;
@@ -778,6 +781,7 @@
     if (on) { try { sub += " · " + new URL(ha.url).host; } catch (e) {} }
     $("syncSub").textContent = sub;
     $("syncNowBtn").style.display = on ? "" : "none";
+    renderWidget();
   }
   $("syncBtn").addEventListener("click", function () {
     var v = prompt("Paste the Home Assistant webhook link (https://…/api/webhook/…). Leave it empty to turn sync off.", ha.url || "");
@@ -785,7 +789,7 @@
     v = v.trim();
     if (!v) { ha = {}; haSave(); renderSync(); toast("Sync turned off"); return; }
     if (!validHaUrl(v)) { toast("That isn't an https webhook link"); return; }
-    if (v !== ha.url) { ha = { url: v }; haSave(); }
+    if (v !== ha.url) { ha = { url: v, token: ha.token, seen: ha.seen }; haSave(); }
     renderSync();
     sync(true).then(function (ok) { toast(ok ? "Sent to Home Assistant" : "Saved. Couldn't send yet"); });
   });
@@ -795,6 +799,117 @@
   // Retry after a failure while the app stays open, and as soon as the phone is back online.
   setInterval(function () { if (ha.error && needsSync() && !document.hidden) sync(false); }, 60000);
   window.addEventListener("online", function () { scheduleSync(0); });
+
+
+  // ---------- Lock screen widget (optional, needs Home Assistant sync) ----------
+  // An iPhone Shortcut on the swipe-right widget screen posts {"n": 25} to a Home Assistant
+  // webhook. Home Assistant keeps each add, stamped with the time it arrived, in the
+  // sensor below. When this app opens it reads that list (with a token kept only on this
+  // phone, like the webhook link), adds the new ones here with their times, then calls a
+  // Home Assistant script so they are taken off the list. ha.seen remembers the newest one
+  // already added, so nothing is ever added twice, even if that last call fails.
+  var INBOX = "sensor.pushups_widget_inbox", TAKEN = "script/pushups_widget_taken";
+  var pulling = null;
+  function haBase() { try { return new URL(ha.url).origin; } catch (e) { return ""; } }
+  function validToken(t) { return /^[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+\.[A-Za-z0-9_\-]+$/.test(t) && t.length > 40; }
+  function haFetch(path, opts, ms) {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctl) ctl.abort(); }, ms || 10000);
+    opts.headers = opts.headers || {};
+    opts.headers.Authorization = "Bearer " + ha.token;
+    opts.mode = "cors"; opts.credentials = "omit"; opts.cache = "no-store"; opts.referrerPolicy = "no-referrer";
+    if (ctl) opts.signal = ctl.signal;
+    return fetch(haBase() + path, opts).then(function (res) { clearTimeout(timer); return res; },
+      function (e) { clearTimeout(timer); throw e; });
+  }
+  // Put one set into its day in time order (entries with no saved time stay where they are).
+  function insertEntry(n, ms) {
+    var k = keyFor(new Date(ms));
+    if (k > todayKey) k = todayKey; // phone clock behind Home Assistant's: count it today
+    var l = log(k).slice(), tl = times(k), i = l.length;
+    while (i > 0 && tl[i - 1] !== null && tl[i - 1] > ms) i--;
+    l.splice(i, 0, n); tl.splice(i, 0, ms);
+    state.days[k] = l; setTimes(k, tl);
+  }
+  function pullWidget() {
+    if (!ha.url || !ha.token) return Promise.resolve(0);
+    if (pulling) return pulling;
+    var token = ha.token;
+    pulling = haFetch("/api/states/" + INBOX, { method: "GET" }).then(function (res) {
+      if (!res.ok) throw { status: res.status };
+      return res.json();
+    }).then(function (j) {
+      if (ha.token !== token) return 0;
+      var list = j && j.attributes && j.attributes.entries;
+      if (!Array.isArray(list)) list = [];
+      list = list.filter(function (e) { return Array.isArray(e) && e.length === 2; })
+        .map(function (e) { return [Math.round(+e[0]), Math.round(+e[1])]; })
+        .sort(function (a, b) { return a[1] - b[1]; });
+      var seen = +ha.seen || 0, max = seen, sets = 0, sum = 0, before = total(todayKey), old = 0;
+      for (var i = 0; i < list.length; i++) {
+        var n = list[i][0], ms = list[i][1];
+        if (!(ms > 0)) continue;
+        if (ms <= seen) { old++; continue; }
+        if (n > 0 && n <= 1000) { insertEntry(n, ms); sets++; sum += n; }
+        if (ms > max) max = ms;
+      }
+      if (sets) save();
+      ha.seen = max; ha.widgetAt = Date.now(); delete ha.widgetError; haSave();
+      if (sets) {
+        render();
+        toast(sets === 1 ? "Added " + sum + " from the widget" : "Added " + sum + " from the widget (" + sets + " sets)");
+        if (before < state.goal && total(todayKey) >= state.goal) celebrate();
+      }
+      // Take them off Home Assistant's list. If this fails they're skipped next time anyway.
+      if (sets || old) {
+        haFetch("/api/services/" + TAKEN, {
+          method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ upto: max })
+        }).catch(function () {});
+      }
+      return sets;
+    }).catch(function (e) {
+      if (ha.token === token) {
+        ha.widgetError = e && e.status === 401 ? "Home Assistant refused the token" :
+          e && e.status === 404 ? "Home Assistant doesn't have the widget list yet" :
+          e && e.status ? "Home Assistant error " + e.status : "Can't reach Home Assistant (Tailscale off?)";
+        haSave();
+      }
+      return 0;
+    }).then(function (sets) {
+      pulling = null;
+      if ($("sheetLayer").classList.contains("show")) renderSync();
+      if (sets) scheduleSync(0);
+      return sets;
+    });
+    return pulling;
+  }
+  function renderWidget() {
+    var on = !!(ha.url && ha.token), sub;
+    $("widgetLabel").textContent = on ? "On" : "Off";
+    if (!ha.url) sub = "Turn on Home Assistant sync first";
+    else if (!ha.token) sub = "Adds pushups logged from the swipe-right widget screen";
+    else if (ha.widgetError) sub = ha.widgetError;
+    else if (ha.widgetAt) sub = "Checked at " + fmtTime(ha.widgetAt);
+    else sub = "Not checked yet";
+    $("widgetSub").textContent = sub;
+  }
+  $("widgetBtn").addEventListener("click", function () {
+    if (!ha.url) { toast("Turn on Home Assistant sync first"); return; }
+    var v = prompt(ha.token ?
+      "Paste a new Home Assistant access token, or type OFF to stop picking up widget adds." :
+      "Paste the Home Assistant long-lived access token for the pushup app.", "");
+    if (v === null) return;
+    v = v.trim();
+    if (!v) return;
+    if (/^off$/i.test(v)) { delete ha.token; delete ha.widgetAt; delete ha.widgetError; haSave(); renderSync(); toast("Widget pickup turned off"); return; }
+    if (!validToken(v)) { toast("That doesn't look like an access token"); return; }
+    ha.token = v; delete ha.widgetAt; delete ha.widgetError; haSave(); renderSync();
+    pullWidget().then(function (sets) {
+      toast(ha.widgetError ? ha.widgetError : sets ? "Widget connected" : "Widget connected, nothing waiting");
+    });
+  });
+  // While the app is open, look for widget adds every minute.
+  setInterval(function () { if (!document.hidden) pullWidget(); }, 60000);
 
   // ---------- wiring ----------
   var adds = document.querySelectorAll(".add");
@@ -838,10 +953,10 @@
     var k = keyFor(new Date());
     if (k !== todayKey) { todayKey = k; state = load(); render(); scheduleSync(); }
   }
-  // Opening the app sends today's total if Home Assistant hasn't got it yet.
-  document.addEventListener("visibilitychange", function () { if (!document.hidden) { state = load(); checkDay(); render(); scheduleSync(500); } });
+  // Opening the app picks up lock screen widget adds, then sends today's total if Home Assistant hasn't got it yet.
+  document.addEventListener("visibilitychange", function () { if (!document.hidden) { state = load(); checkDay(); render(); pullWidget(); scheduleSync(500); } });
   window.addEventListener("focus", checkDay);
-  window.addEventListener("pageshow", function () { state = load(); checkDay(); render(); scheduleSync(500); });
+  window.addEventListener("pageshow", function () { state = load(); checkDay(); render(); pullWidget(); scheduleSync(500); });
   setInterval(checkDay, 30000);
 
   // Manifest with an absolute start URL, so installs open this page standalone.
@@ -870,7 +985,7 @@
         if (hadController && !reloaded) { reloaded = true; location.reload(); }
       });
       navigator.serviceWorker.register("pushup-sw.js").then(function () {
-        if (window.caches) caches.open("pushups-v4").then(function (c) { c.add(location.href.split("#")[0]); }).catch(function () {});
+        if (window.caches) caches.open("pushups-v5").then(function (c) { c.add(location.href.split("#")[0]); }).catch(function () {});
       }).catch(function () {});
     }
   } catch (e) {}
